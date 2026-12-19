@@ -105,11 +105,16 @@ class SalesInvoiceController extends Controller
                 : (isset($data['amount_paid']) ? (float) $data['amount_paid'] : $total);
             $changeGiven = $paymentStatus === 'unpaid' ? 0 : max(0, $amountPaid - $total);
 
+            $employeeId = $data['employee_id'] ?? null;
+            if ($employeeId === '' || $employeeId === null) {
+                $employeeId = AuthUser::employeeId($request->user());
+            }
+
             $invoice = SalesInvoice::create([
                 'invoice_number' => $this->generateInvoiceNumber(),
                 'date' => $data['date'],
                 'time' => $data['time'],
-                'employee_id' => $data['employee_id'],
+                'employee_id' => $employeeId,
                 'customer_id' => $customerId,
                 'shift_id' => $shift?->id,
                 'total' => $total,

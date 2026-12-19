@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Employee;
+use App\Models\SalesInvoice;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -9,6 +11,9 @@ class ReportController extends Controller
 {
     /** Only count completed (non-void, non-refunded) sales invoices in reports. */
     private const ACTIVE_SALE = "status = 'completed'";
+
+    /** Shift-style employee reports also count partial refunds. */
+    private const COUNTED_SALE_STATUSES = ['completed', 'partial_refund'];
 
     public function index(Request $request)
     {
@@ -123,5 +128,107 @@ class ReportController extends Controller
         }
 
         return response()->json($data);
+    }
+
+    public function employees(Request $request)
+    {
+        $this->authorize('viewReports');
+
+        [$dateFrom, $dateTo] = $this->reportDateRange($request);
+
+        $invoicesByEmployee = SalesInvoice::query()
+            ->whereBetween('date', [$dateFrom, $dateTo])
+            ->get()
+            ->groupBy('employee_id');
+
+        $employees = Employee::query()
+            ->orderBy('name')
+            ->get()
+            ->map(function (Employee $employee) use ($invoicesByEmployee) {
+                $summary = $this->summarizeInvoices($invoicesByEmployee->get($employee->id, collect()));
+
+                return [
+                    'id' => $employee->id,
+                    'name' => $employee->name,
+                    'invoice_count' => $summary['invoice_count'],
+                    'total_sales' => $summary['total_sales'],
+                    'total_refunds' => $summary['total_refunds'],
+                    'net_sales' => $summary['net_sales'],
+                    'void_count' => $summary['void_count'],
+                ];
+            })
+            ->values();
+
+        return response()->json([
+            'status' => 'success',
+            'from' => $dateFrom,
+            'to' => $dateTo,
+            'employees' => $employees,
+        ]);
+    }
+
+    public function employee(Request $request, Employee $employee)
+    {
+        $this->authorize('viewReports');
+
+        [$dateFrom, $dateTo] = $this->reportDateRange($request);
+
+        $invoices = SalesInvoice::query()
+            ->where('employee_id', $employee->id)
+            ->whereBetween('date', [$dateFrom, $dateTo])
+            ->orderByDesc('id')
+            ->get();
+
+        $counted = $invoices->whereIn('status', self::COUNTED_SALE_STATUSES)->values();
+        $summary = $this->summarizeInvoices($invoices);
+
+        return response()->json([
+            'status' => 'success',
+            'report' => [
+                'employee' => [
+                    'id' => $employee->id,
+                    'name' => $employee->name,
+                ],
+                'from' => $dateFrom,
+                'to' => $dateTo,
+                'summary' => $summary,
+                'invoices' => $counted->map(fn (SalesInvoice $invoice) => [
+                    'id' => $invoice->id,
+                    'invoice_number' => $invoice->invoice_number,
+                    'date' => $invoice->date,
+                    'time' => $invoice->time,
+                    'total' => (float) $invoice->total,
+                    'refund_amount' => (float) ($invoice->refund_amount ?? 0),
+                    'payment_method' => $invoice->payment_method,
+                    'payment_status' => $invoice->payment_status,
+                    'status' => $invoice->status,
+                ])->values(),
+            ],
+        ]);
+    }
+
+    private function reportDateRange(Request $request): array
+    {
+        return [
+            $request->query('from', date('Y-m-01')),
+            $request->query('to', date('Y-m-t')),
+        ];
+    }
+
+    private function summarizeInvoices($invoices): array
+    {
+        $counted = $invoices->whereIn('status', self::COUNTED_SALE_STATUSES);
+        $voided = $invoices->where('status', 'void');
+
+        $totalSales = (float) $counted->sum('total');
+        $totalRefunds = (float) $counted->sum('refund_amount');
+
+        return [
+            'total_sales' => $totalSales,
+            'total_refunds' => $totalRefunds,
+            'net_sales' => $totalSales - $totalRefunds,
+            'invoice_count' => $counted->count(),
+            'void_count' => $voided->count(),
+        ];
     }
 }
