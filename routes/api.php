@@ -11,6 +11,7 @@ use App\Http\Controllers\ProductController;
 use App\Http\Controllers\PurchaseInvoiceController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SalesInvoiceController;
+use App\Http\Controllers\SettingController;
 use App\Http\Controllers\ShiftController;
 use Illuminate\Support\Facades\Route;
 
@@ -60,6 +61,11 @@ Route::middleware('license')->group(function () {
         Route::post('/shifts/{shift}/close', [ShiftController::class, 'close']);
         Route::get('/shifts/{shift}/report', [ShiftController::class, 'report']);
 
+        Route::get('/reports/employees', [ReportController::class, 'employees']);
+        Route::get('/reports/employees/{employee}', [ReportController::class, 'employee']);
         Route::get('/reports', [ReportController::class, 'index']);
+
+        Route::get('/settings', [SettingController::class, 'index']);
+        Route::patch('/settings', [SettingController::class, 'update']);
     });
 });

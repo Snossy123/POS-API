@@ -141,6 +141,25 @@ class SalesInvoiceTest extends TestCase
         ])->assertOk()->assertJsonPath('invoice.payment_status', 'partial');
     }
 
+    public function test_cashier_sale_without_employee_id_uses_logged_in_employee(): void
+    {
+        $cashier = $this->actingAsCashier();
+        $this->openShiftFor($cashier);
+        $product = $this->createProduct(['price' => 15]);
+        $payload = $this->salePayload($product, $cashier);
+        unset($payload['employee_id']);
+
+        $this->postJson('/api/sales-invoices', $payload)
+            ->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath('invoice.employee_id', $cashier->id);
+
+        $this->assertDatabaseHas('sales_invoices', [
+            'employee_id' => $cashier->id,
+            'total' => 15,
+        ]);
+    }
+
     public function test_reprint_returns_invoice(): void
     {
         $this->actingAsAdmin();
